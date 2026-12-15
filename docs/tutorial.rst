@@ -228,3 +228,39 @@ Nested option groups complicate the implementation, API and CLI and most often i
 
 If you think you need to nested option groups try redesign your CLI and doing it with
 `nesting commands <https://click.palletsprojects.com/quickstart/#nesting-commands>`_.
+
+Parameter names in mutually exclusive groups
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Click stores parsed values by parameter name. If two options in a mutually
+exclusive group write to the same parameter, the group cannot tell whether
+both were supplied. Give the options separate parameter names, then choose
+the value your command needs from those options.
+
+.. code-block:: pycon
+
+    >>> import click
+    >>> from click.testing import CliRunner
+    >>> from click_option_group import MutuallyExclusiveOptionGroup, optgroup
+    >>> @click.command()
+    ... @optgroup.group("Output format", cls=MutuallyExclusiveOptionGroup)
+    ... @optgroup.option("--text", is_flag=True)
+    ... @optgroup.option("--json", "json_output", is_flag=True)
+    ... def cli(text, json_output):
+    ...     output_format = "auto"
+    ...     if text:
+    ...         output_format = "text"
+    ...     elif json_output:
+    ...         output_format = "json"
+    ...     click.echo(output_format)
+    >>> runner = CliRunner()
+    >>> runner.invoke(cli).output.strip()
+    'auto'
+    >>> runner.invoke(cli, ["--text"]).output.strip()
+    'text'
+    >>> runner.invoke(cli, ["--json"]).output.strip()
+    'json'
+    >>> runner.invoke(cli, ["--text", "--json"]).exit_code
+    2
+    >>> runner.invoke(cli, ["--json", "--text"]).exit_code
+    2
