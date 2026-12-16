@@ -1,4 +1,6 @@
+import doctest
 from functools import wraps
+from pathlib import Path
 
 import click
 import pytest
@@ -460,6 +462,13 @@ def test_required_all_option_group(runner):
     assert not result.exception
     assert result.exit_code == 0
     assert "foo,bar" in result.output
+
+
+def test_tutorial_exclusive_flags_example():
+    path = Path(__file__).resolve().parents[1] / "docs" / "tutorial.rst"
+    result = doctest.testfile(str(path), module_relative=False)
+    assert result.attempted > 0
+    assert result.failed == 0
 
 
 def test_mutually_exclusive_option_group(runner):
