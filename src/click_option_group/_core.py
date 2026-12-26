@@ -236,6 +236,13 @@ class OptionGroup:
     def handle_parse_result(self, option: GroupedOption, ctx: click.Context, opts: Mapping[str, Any]) -> None:
         """The method should be used for adding specific behavior and relation for options in the group"""
 
+    def _get_given_option_names(self, ctx: click.Context, opts: Mapping[str, Any]) -> Set[str]:
+        return {
+            name
+            for name, opt in self.get_options(ctx).items()
+            if name in opts or opt.value_from_envvar(ctx) is not None
+        }
+
     def _check_mixing_decorators(self, func: Callable) -> None:
         func, params = get_callback_and_params(func)
 
@@ -300,9 +307,7 @@ class RequiredAnyOptionGroup(OptionGroup):
             msg = f"Need at least one non-hidden option in {group_name} option group ({cls_name})."
             raise TypeError(msg)
 
-        option_names = set(self.get_options(ctx))
-
-        if not option_names.intersection(opts):
+        if not self._get_given_option_names(ctx, opts):
             group_name = self._group_name_str()
             option_info = self.get_error_hint(ctx)
 
@@ -328,11 +333,10 @@ class RequiredAllOptionGroup(OptionGroup):
         return [*super().name_extra, "required_all"]
 
     def handle_parse_result(self, option: GroupedOption, ctx: click.Context, opts: Mapping[str, Any]) -> None:
-        option_names = set(self.get_options(ctx))
+        required_names = set(self.get_options(ctx)) - self._get_given_option_names(ctx, opts)
 
-        if not option_names.issubset(opts):
+        if required_names:
             group_name = self._group_name_str()
-            required_names = option_names.difference(option_names.intersection(opts))
             option_info = self.get_error_hint(ctx, required_names)
 
             msg = f"Missing required options from {group_name} option group:\n{option_info}"
@@ -358,11 +362,10 @@ class MutuallyExclusiveOptionGroup(OptionGroup):
         return [*super().name_extra, "mutually_exclusive"]
 
     def handle_parse_result(self, option: GroupedOption, ctx: click.Context, opts: Mapping[str, Any]) -> None:
-        option_names = set(self.get_options(ctx))
-        given_option_names = option_names.intersection(opts)
-        given_option_count = len(given_option_names)
+        self._check_given_options(ctx, self._get_given_option_names(ctx, opts))
 
-        if given_option_count > 1:
+    def _check_given_options(self, ctx: click.Context, given_option_names: Set[str]) -> None:
+        if len(given_option_names) > 1:
             group_name = self._group_name_str()
             option_info = self.get_error_hint(ctx, given_option_names)
 
@@ -384,13 +387,10 @@ class RequiredMutuallyExclusiveOptionGroup(MutuallyExclusiveOptionGroup):
     def name_extra(self) -> List[str]:
         return [*super().name_extra, "required"]
 
-    def handle_parse_result(self, option: GroupedOption, ctx: click.Context, opts: Mapping[str, Any]) -> None:
-        super().handle_parse_result(option, ctx, opts)
+    def _check_given_options(self, ctx: click.Context, given_option_names: Set[str]) -> None:
+        super()._check_given_options(ctx, given_option_names)
 
-        option_names = set(self.get_option_names(ctx))
-        given_option_names = option_names.intersection(opts)
-
-        if len(given_option_names) == 0:
+        if not given_option_names:
             group_name = self._group_name_str()
             option_info = self.get_error_hint(ctx)
 
@@ -419,11 +419,8 @@ class AllOptionGroup(OptionGroup):
         return [*super().name_extra, "all_or_none"]
 
     def handle_parse_result(self, option: GroupedOption, ctx: click.Context, opts: Mapping[str, Any]) -> None:
-        options = self.get_options(ctx)
-        option_names = set(options)
-        given_option_names = {
-            name for name, opt in options.items() if name in opts or opt.value_from_envvar(ctx) is not None
-        }
+        option_names = set(self.get_options(ctx))
+        given_option_names = self._get_given_option_names(ctx, opts)
 
         if given_option_names and given_option_names != option_names:
             group_name = self._group_name_str()
