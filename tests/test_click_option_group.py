@@ -333,20 +333,32 @@ def clean_group_env(monkeypatch):
 
 @pytest.mark.usefixtures("clean_group_env")
 @pytest.mark.parametrize(
-    ("args", "env", "exit_code", "output"),
+    ("group_cls", "args", "env", "exit_code", "output"),
     [
-        (["--foo", "cli"], {"COG_BAR": "env"}, 0, "cli,env"),
-        ([], {"COG_FOO": "foo", "COG_BAR": "bar"}, 0, "foo,bar"),
-        (["--bar", "cli"], {"COG_FOO": "env"}, 0, "env,cli"),
-        ([], {"COG_FOO": "foo"}, 2, "All options from"),
-        (["--foo", "cli"], {"COG_BAR": ""}, 2, "All options from"),
-        ([], {"COG_FOO": "", "COG_BAR": ""}, 0, "None,None"),
-        (["--foo", "cli", "--bar", "cli"], {"COG_FOO": "env"}, 0, "cli,cli"),
+        (AllOptionGroup, ["--foo", "cli"], {"COG_BAR": "env"}, 0, "cli,env"),
+        (AllOptionGroup, [], {"COG_FOO": "foo", "COG_BAR": "bar"}, 0, "foo,bar"),
+        (AllOptionGroup, ["--bar", "cli"], {"COG_FOO": "env"}, 0, "env,cli"),
+        (AllOptionGroup, [], {"COG_FOO": "foo"}, 2, "All options from"),
+        (AllOptionGroup, ["--foo", "cli"], {"COG_BAR": ""}, 2, "All options from"),
+        (AllOptionGroup, [], {"COG_FOO": "", "COG_BAR": ""}, 0, "None,None"),
+        (AllOptionGroup, ["--foo", "cli", "--bar", "cli"], {"COG_FOO": "env"}, 0, "cli,cli"),
+        (RequiredAnyOptionGroup, [], {"COG_FOO": "foo"}, 0, "foo,None"),
+        (RequiredAllOptionGroup, ["--bar", "cli"], {"COG_FOO": "foo"}, 0, "foo,cli"),
+        (MutuallyExclusiveOptionGroup, ["--bar", "cli"], {"COG_FOO": "foo"}, 2, "Mutually exclusive options"),
+        (RequiredMutuallyExclusiveOptionGroup, [], {"COG_BAR": "bar"}, 0, "None,bar"),
+        (
+            RequiredMutuallyExclusiveOptionGroup,
+            [],
+            {"COG_FOO": "foo", "COG_BAR": "bar"},
+            2,
+            "Mutually exclusive options",
+        ),
+        (RequiredMutuallyExclusiveOptionGroup, ["--foo", "cli"], {"COG_FOO": "foo"}, 0, "cli,None"),
     ],
 )
-def test_all_option_group_envvars(runner, args, env, exit_code, output):
+def test_option_group_envvars(runner, group_cls, args, env, exit_code, output):
     @click.command()
-    @optgroup.group(cls=AllOptionGroup)
+    @optgroup.group(cls=group_cls)
     @optgroup.option("--foo", envvar="COG_FOO")
     @optgroup.option("--bar", envvar="COG_BAR")
     def cli(foo, bar):
