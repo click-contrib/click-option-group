@@ -243,7 +243,11 @@ class OptionGroup:
         return text
 
     def handle_parse_result(self, option: GroupedOption, ctx: click.Context, opts: Mapping[str, Any]) -> None:
-        """The method should be used for adding specific behavior and relation for options in the group"""
+        """Handle one option in the group, including options omitted from the command line.
+
+        Custom groups receive a call for each option. Built-in groups share their
+        validation result within a parse unless a parameter has a callback.
+        """
 
     def _get_given_option_names(self, ctx: click.Context, opts: Mapping[str, Any]) -> Set[str]:
         return {
@@ -306,7 +310,28 @@ class OptionGroup:
         return f"'{self.name}'" if self.name else "the"
 
 
-class RequiredAnyOptionGroup(OptionGroup):
+class _ValidatingOptionGroup(OptionGroup):
+    def handle_parse_result(self, option: GroupedOption, ctx: click.Context, opts: Mapping[str, Any]) -> None:
+        # Click passes the same mapping to each option in one parse. Keep the
+        # result local to this context, since ctx.meta is shared by subcommands.
+        state = vars(ctx).get("_click_option_group_validation")
+        if state is None or state[0] is not opts:
+            # Parameter callbacks can change the environment between options.
+            has_callbacks = any(param.callback is not None for param in ctx.command.params)
+            state = (opts, None if has_callbacks else set())
+            vars(ctx)["_click_option_group_validation"] = state
+
+        _, validated = state
+        if validated is None or id(self) not in validated:
+            self._validate_group(ctx, opts)
+            if validated is not None:
+                validated.add(id(self))
+
+    def _validate_group(self, ctx: click.Context, opts: Mapping[str, Any]) -> None:
+        raise NotImplementedError
+
+
+class RequiredAnyOptionGroup(_ValidatingOptionGroup):
     """Option group with required any options of this group
 
     `RequiredAnyOptionGroup` defines the behavior: At least one option from the group must be set.
@@ -321,9 +346,10 @@ class RequiredAnyOptionGroup(OptionGroup):
         return [*super().name_extra, "required_any"]
 
     def handle_parse_result(self, option: GroupedOption, ctx: click.Context, opts: Mapping[str, Any]) -> None:
-        if option.name in opts:
-            return
+        if option.name not in opts:
+            super().handle_parse_result(option, ctx, opts)
 
+    def _validate_group(self, ctx: click.Context, opts: Mapping[str, Any]) -> None:
         if all(o.hidden for o in self.get_options(ctx).values()):
             cls_name = self.__class__.__name__
             group_name = self._group_name_str()
@@ -342,7 +368,7 @@ class RequiredAnyOptionGroup(OptionGroup):
             )
 
 
-class RequiredAllOptionGroup(OptionGroup):
+class RequiredAllOptionGroup(_ValidatingOptionGroup):
     """Option group with required all options of this group
 
     `RequiredAllOptionGroup` defines the behavior: All options from the group must be set.
@@ -356,7 +382,7 @@ class RequiredAllOptionGroup(OptionGroup):
     def name_extra(self) -> List[str]:
         return [*super().name_extra, "required_all"]
 
-    def handle_parse_result(self, option: GroupedOption, ctx: click.Context, opts: Mapping[str, Any]) -> None:
+    def _validate_group(self, ctx: click.Context, opts: Mapping[str, Any]) -> None:
         required_names = set(self.get_options(ctx)) - self._get_given_option_names(ctx, opts)
 
         if required_names:
@@ -370,7 +396,7 @@ class RequiredAllOptionGroup(OptionGroup):
             )
 
 
-class MutuallyExclusiveOptionGroup(OptionGroup):
+class MutuallyExclusiveOptionGroup(_ValidatingOptionGroup):
     """Option group with mutually exclusive behavior for grouped options
 
     `MutuallyExclusiveOptionGroup` defines the behavior:
@@ -385,7 +411,7 @@ class MutuallyExclusiveOptionGroup(OptionGroup):
     def name_extra(self) -> List[str]:
         return [*super().name_extra, "mutually_exclusive"]
 
-    def handle_parse_result(self, option: GroupedOption, ctx: click.Context, opts: Mapping[str, Any]) -> None:
+    def _validate_group(self, ctx: click.Context, opts: Mapping[str, Any]) -> None:
         self._check_given_options(ctx, self._get_given_option_names(ctx, opts))
 
     def _check_given_options(self, ctx: click.Context, given_option_names: Set[str]) -> None:
@@ -427,7 +453,7 @@ class RequiredMutuallyExclusiveOptionGroup(MutuallyExclusiveOptionGroup):
             )
 
 
-class AllOptionGroup(OptionGroup):
+class AllOptionGroup(_ValidatingOptionGroup):
     """Option group with required all/none options of this group
 
     `AllOptionGroup` defines the behavior:
@@ -442,7 +468,7 @@ class AllOptionGroup(OptionGroup):
     def name_extra(self) -> List[str]:
         return [*super().name_extra, "all_or_none"]
 
-    def handle_parse_result(self, option: GroupedOption, ctx: click.Context, opts: Mapping[str, Any]) -> None:
+    def _validate_group(self, ctx: click.Context, opts: Mapping[str, Any]) -> None:
         option_names = set(self.get_options(ctx))
         given_option_names = self._get_given_option_names(ctx, opts)
 
