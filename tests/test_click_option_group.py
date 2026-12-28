@@ -305,6 +305,64 @@ def test_mix_decl_second_api():
             pass
 
 
+@pytest.mark.parametrize(
+    ("group_cls", "env"),
+    [
+        (RequiredAnyOptionGroup, {"TEST_FOO": "a"}),
+        (RequiredAllOptionGroup, {"TEST_FOO": "a", "TEST_BAR": "b"}),
+        (AllOptionGroup, {}),
+        (MutuallyExclusiveOptionGroup, {}),
+        (RequiredMutuallyExclusiveOptionGroup, {"TEST_BAR": "b"}),
+    ],
+)
+def test_validate_group_once_per_parse(runner, group_cls, env):
+    checked = []
+    parsed = []
+
+    class RecordingGroup(group_cls):
+        def handle_parse_result(self, option, ctx, opts):
+            parsed.append(option.name)
+            super().handle_parse_result(option, ctx, opts)
+
+        def _get_given_option_names(self, ctx, opts):
+            checked.append(ctx)
+            return super()._get_given_option_names(ctx, opts)
+
+    group = RecordingGroup()
+
+    @click.command()
+    @group.option("--foo", envvar="TEST_FOO")
+    @group.option("--bar", envvar="TEST_BAR")
+    def cli(foo, bar):
+        pass
+
+    for _ in range(2):
+        result = runner.invoke(cli, [], env={"TEST_FOO": None, "TEST_BAR": None, **env})
+        assert not result.exception
+
+    assert parsed == ["foo", "bar", "foo", "bar"]
+    assert len(checked) == 2
+    assert checked[0] is not checked[1]
+
+
+def test_recheck_group_after_callback(runner, monkeypatch):
+    def set_bar(ctx, param, value):
+        monkeypatch.setenv("TEST_BAR", "b")
+        return value
+
+    @click.command()
+    @optgroup(cls=MutuallyExclusiveOptionGroup)
+    @optgroup.option("--foo", callback=set_bar)
+    @optgroup.option("--bar", envvar="TEST_BAR")
+    def cli(foo, bar):
+        pass
+
+    monkeypatch.delenv("TEST_BAR", raising=False)
+    result = runner.invoke(cli, ["--foo", "a"])
+    assert result.exit_code == 2
+    assert "Mutually exclusive options" in result.output
+
+
 def test_required_any_option_group(runner):
     group = RequiredAnyOptionGroup()
     assert group.name_extra == ["required_any"]
