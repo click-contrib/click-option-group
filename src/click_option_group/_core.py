@@ -1,6 +1,7 @@
 import collections
 import inspect
 import weakref
+from functools import wraps
 from typing import (
     Any,
     Callable,
@@ -116,6 +117,7 @@ class OptionGroup:
 
     :param name: the group name. If it is not set the default group name will be used
     :param help: the group help text or None
+    :param param_name: pass the group's values to the callback as a dictionary under this name
     """
 
     def __init__(
@@ -124,10 +126,12 @@ class OptionGroup:
         *,
         hidden: bool = False,
         help: Optional[str] = None,
+        param_name: Optional[str] = None,
     ) -> None:
         self._name = name if name else ""
         self._help = inspect.cleandoc(help if help else "")
         self._hidden = hidden
+        self._param_name = param_name
 
         self._options: Mapping[Any, Any] = collections.defaultdict(weakref.WeakValueDictionary)
         self._group_title_options = weakref.WeakValueDictionary()
@@ -202,7 +206,12 @@ class OptionGroup:
 
             self._check_mixing_decorators(func)
             func = click.option(*param_decls, group=self, **option_attrs)(func)
-            self._option_memo(func)
+            callback, params = get_callback_and_params(func)
+            options = self._options[callback]
+            if self._param_name is not None and not options:
+                func = self._wrap_callback(func, self._param_name, options)
+            option = params[-1]
+            options[option.name] = option
 
             # Add the fake invisible option to use for print nice title help for grouped options
             self._add_title_fake_option(func)
@@ -273,10 +282,25 @@ class OptionGroup:
             title_index = params.index(title_option)
             params[-1], params[title_index] = params[title_index], params[-1]
 
-    def _option_memo(self, func: Callable) -> None:
-        func, params = get_callback_and_params(func)
-        option = params[-1]
-        self._options[func][option.name] = option
+    @staticmethod
+    def _wrap_callback(func: FC, param_name: str, options: Mapping[str, GroupedOption]) -> FC:
+        # Wrap once per command. Click still parses and validates each option separately.
+        callback = func.callback if isinstance(func, click.Command) else func
+
+        @wraps(callback)
+        def wrapper(*args, **kwargs):
+            if param_name in kwargs:
+                msg = f"Option group parameter '{param_name}' conflicts with an existing parameter."
+                raise TypeError(msg)
+            kwargs[param_name] = {
+                name: kwargs.pop(name) for name, option in options.items() if option.expose_value and name in kwargs
+            }
+            return callback(*args, **kwargs)
+
+        if isinstance(func, click.Command):
+            func.callback = wrapper
+            return func
+        return wrapper
 
     def _group_name_str(self) -> str:
         return f"'{self.name}'" if self.name else "the"

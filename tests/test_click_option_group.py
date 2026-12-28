@@ -45,6 +45,55 @@ def test_basic_functionality_first_api(runner):
     assert "foo1,bar1,foo2,bar2" in result.output
 
 
+def test_group_param_name(runner):
+    @click.command()
+    @optgroup.group("Server", param_name="server")
+    @optgroup.option("--server-host", "host", default="localhost")
+    @optgroup.option("--port", type=int)
+    @optgroup.option("--internal", expose_value=False)
+    @click.option("--debug", is_flag=True)
+    @click.pass_context
+    def cli(ctx, server, debug):
+        assert server == {"host": "localhost", "port": 8000}
+        assert debug is True
+        assert ctx.params == {"host": "localhost", "port": 8000, "debug": True}
+        click.echo("connected")
+
+    result = runner.invoke(cli, ["--debug", "--port", "8000", "--internal", "value"])
+    assert not result.exception
+    assert result.output == "connected\n"
+
+
+def test_group_param_name_reused(runner):
+    group = OptionGroup("Files", param_name="files")
+
+    @group.option("--input")
+    @click.command()
+    def read(files):
+        click.echo(files)
+
+    @click.command()
+    @group.option("--output")
+    def write(files):
+        click.echo(files)
+
+    assert runner.invoke(read, ["--input", "in.txt"]).output == "{'input': 'in.txt'}\n"
+    assert runner.invoke(write, []).output == "{'output': None}\n"
+
+
+def test_group_param_name_conflict(runner):
+    @click.command()
+    @optgroup("Server", param_name="config")
+    @optgroup.option("--port")
+    @click.option("--config")
+    def cli(config):
+        pass
+
+    result = runner.invoke(cli, ["--config", "settings"])
+    assert isinstance(result.exception, TypeError)
+    assert "config" in str(result.exception)
+
+
 def test_noname_group(runner):
     @click.command()
     @optgroup()

@@ -183,6 +183,34 @@ The following code is incorrect and will raise the exception:
     @input_sources.option('--json-file', type=click.File(), help='JSON input data file')
 
 
+Receiving a group as a dictionary
+---------------------------------
+
+By default, Click passes each option to the command separately. Set
+``param_name`` on a group to receive its values in one dictionary. Options
+outside that group keep their usual arguments.
+
+.. code-block:: pycon
+
+    >>> import click
+    >>> from click.testing import CliRunner
+    >>> from click_option_group import optgroup
+    >>> @click.command()
+    ... @optgroup.group('Server configuration', param_name='server')
+    ... @optgroup.option('--host', default='localhost')
+    ... @optgroup.option('--port', type=int)
+    ... @click.option('--debug', is_flag=True)
+    ... def cli(server, debug):
+    ...     click.echo((server['host'], server['port'], debug))
+    >>> CliRunner().invoke(cli, ['--port', '8080', '--debug']).output.strip()
+    "('localhost', 8080, True)"
+
+The keys are Click parameter names. The values include defaults and reflect
+Click's type conversions. Options with ``expose_value=False`` are omitted.
+Choose a group parameter name distinct from the command's other parameters.
+The same setting works on :class:`OptionGroup` instances. Only the callback
+arguments change, so ``ctx.params`` still holds the individual values.
+
 Behavior and Relationship among Options
 ---------------------------------------
 
