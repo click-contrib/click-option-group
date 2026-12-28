@@ -104,6 +104,10 @@ extend-ignore = [
 ]
 unfixable = ["T20", "F841"]
 
+[tool.mypy]
+disallow_any_generics = true
+disallow_untyped_defs = true
+
 [tool.isort]
 # Even though ruff is used as formatter, isort profile name is "black".
 profile = "black"

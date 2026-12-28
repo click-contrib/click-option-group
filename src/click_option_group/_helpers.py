@@ -1,15 +1,15 @@
 import random
 import string
-from typing import Callable, List, NoReturn, Tuple, TypeVar
+from typing import Any, Callable, List, NoReturn, Tuple, TypeVar
 
 import click
 
-F = TypeVar("F", bound=Callable)
+F = TypeVar("F")
 
 FAKE_OPT_NAME_LEN = 30
 
 
-def get_callback_and_params(func) -> Tuple[Callable, List[click.Option]]:
+def get_callback_and_params(func: Any) -> Tuple[Callable[..., Any], List[click.Parameter]]:
     """Returns callback function and its parameters list
 
     :param func: decorated function or click Command
@@ -29,7 +29,7 @@ def get_fake_option_name(name_len: int = FAKE_OPT_NAME_LEN, prefix: str = "fake"
     return f"--{prefix}-" + "".join(random.choices(string.ascii_lowercase, k=name_len))
 
 
-def raise_mixing_decorators_error(wrong_option: click.Option, callback: Callable) -> NoReturn:
+def raise_mixing_decorators_error(wrong_option: click.Parameter, callback: Callable[..., Any]) -> NoReturn:
     error_hint = wrong_option.opts or [wrong_option.name]
 
     msg = f"Grouped options must not be mixed with regular parameters while adding by decorator. Check decorator position for {error_hint} option in '{callback.__name__}'."

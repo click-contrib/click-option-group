@@ -8,10 +8,12 @@ from typing import (
     Dict,
     List,
     Mapping,
+    MutableMapping,
     Optional,
     Sequence,
     Set,
     Tuple,
+    TypeVar,
     Union,
 )
 
@@ -25,7 +27,7 @@ from ._helpers import (
     resolve_wrappers,
 )
 
-FC = Union[Callable, click.Command]
+FC = TypeVar("FC", bound=Union[Callable[..., Any], click.Command])
 
 
 class GroupedOption(click.Option):
@@ -134,7 +136,7 @@ class OptionGroup:
         self._param_name = param_name
 
         self._options: Mapping[Any, Any] = collections.defaultdict(weakref.WeakValueDictionary)
-        self._group_title_options = weakref.WeakValueDictionary()
+        self._group_title_options: MutableMapping[Any, click.Parameter] = weakref.WeakValueDictionary()
 
     @property
     def name(self) -> str:
@@ -188,7 +190,7 @@ class OptionGroup:
 
         return name, help_
 
-    def option(self, *param_decls: str, **attrs: Any) -> Callable:
+    def option(self, *param_decls: str, **attrs: Any) -> Callable[[FC], FC]:
         """Decorator attaches a grouped option to the command
 
         The decorator is used for adding options to the group and to the Click-command
@@ -256,7 +258,7 @@ class OptionGroup:
             if name in opts or opt.value_from_envvar(ctx) is not None
         }
 
-    def _check_mixing_decorators(self, func: Callable) -> None:
+    def _check_mixing_decorators(self, func: Any) -> None:
         func, params = get_callback_and_params(func)
 
         if not params or func not in self._options:
@@ -269,7 +271,7 @@ class OptionGroup:
         if last_param.name != title_option.name and last_param.name not in options:
             raise_mixing_decorators_error(last_param, func)
 
-    def _add_title_fake_option(self, func: FC) -> None:
+    def _add_title_fake_option(self, func: Any) -> None:
         callback, params = get_callback_and_params(func)
 
         if callback not in self._group_title_options:
@@ -287,12 +289,14 @@ class OptionGroup:
             params[-1], params[title_index] = params[title_index], params[-1]
 
     @staticmethod
-    def _wrap_callback(func: FC, param_name: str, options: Mapping[str, GroupedOption]) -> FC:
+    def _wrap_callback(func: Any, param_name: str, options: Mapping[str, GroupedOption]) -> Any:
         # Wrap once per command. Click still parses and validates each option separately.
         callback = func.callback if isinstance(func, click.Command) else func
+        if callback is None:
+            return func
 
         @wraps(callback)
-        def wrapper(*args, **kwargs):
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
             if param_name in kwargs:
                 msg = f"Option group parameter '{param_name}' conflicts with an existing parameter."
                 raise TypeError(msg)
@@ -321,7 +325,7 @@ class _ValidatingOptionGroup(OptionGroup):
             state = (opts, None if has_callbacks else set())
             vars(ctx)["_click_option_group_validation"] = state
 
-        _, validated = state
+        validated: Optional[Set[int]] = state[1]
         if validated is None or id(self) not in validated:
             self._validate_group(ctx, opts)
             if validated is not None:

@@ -94,6 +94,18 @@ def test_group_param_name_conflict(runner):
     assert "config" in str(result.exception)
 
 
+def test_group_param_name_without_callback(runner):
+    cli = OptionGroup("Server", param_name="server").option("--host")(click.Group("cli"))
+
+    @cli.command()
+    def status():
+        click.echo("ok")
+
+    result = runner.invoke(cli, ["--host", "db", "status"])
+    assert not result.exception
+    assert result.output == "ok\n"
+
+
 def test_noname_group(runner):
     @click.command()
     @optgroup()

@@ -20,3 +20,10 @@ repos:
         args: ["--fix", "--show-fixes"]
       - id: ruff-format
         name: ruff format
+
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v2.5.0
+    hooks:
+      - id: mypy
+        files: ^src/
+        additional_dependencies: ["click==8.5.1"]
