@@ -292,3 +292,35 @@ the value your command needs from those options.
     2
     >>> runner.invoke(cli, ["--json", "--text"]).exit_code
     2
+
+A file or a list of items
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+An option group cannot include positional arguments. Set ``multiple=True``
+on ``--item`` to let users repeat it. The group counts these repetitions as
+one option. Users can supply several items or a file containing one item per
+line. Use ``--file -`` to read from standard input.
+
+.. code-block:: pycon
+
+    >>> import click
+    >>> from click.testing import CliRunner
+    >>> from click_option_group import RequiredMutuallyExclusiveOptionGroup, optgroup
+    >>> @click.command()
+    ... @optgroup.group("Input", cls=RequiredMutuallyExclusiveOptionGroup)
+    ... @optgroup.option("-i", "--item", "items", multiple=True)
+    ... @optgroup.option("-f", "--file", "source", type=click.File())
+    ... def cli(items, source):
+    ...     if source is not None:
+    ...         items = source.read().splitlines()
+    ...     for item in items:
+    ...         click.echo(item)
+    >>> runner = CliRunner()
+    >>> runner.invoke(cli, ["-i", "red apple", "-i", "pear"]).output.splitlines()
+    ['red apple', 'pear']
+    >>> runner.invoke(cli, ["--file", "-"], input="red apple\npear\n").output.splitlines()
+    ['red apple', 'pear']
+    >>> runner.invoke(cli).exit_code
+    2
+    >>> runner.invoke(cli, ["-i", "pear", "-f", "-"]).exit_code
+    2
