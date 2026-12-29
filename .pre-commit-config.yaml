@@ -21,9 +21,8 @@ repos:
       - id: ruff-format
         name: ruff format
 
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.5.0
+  - repo: https://github.com/astral-sh/ty-pre-commit
+    rev: v1.5.0
     hooks:
-      - id: mypy
-        files: ^src/
-        additional_dependencies: ["click==8.5.1"]
+      - id: ty
+        args: ["--isolated"]

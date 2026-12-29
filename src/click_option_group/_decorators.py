@@ -127,10 +127,11 @@ class _OptGroup:
                 lineno = frame.lineno
 
                 with_name = f' "{name}"' if name else ""
+                callback_name = getattr(callback, "__name__", repr(callback))
                 warnings.warn(
                     (
                         f"The empty option group{with_name} was found (line {lineno}) "
-                        f'for "{callback.__name__}". The group will not be added.'
+                        f'for "{callback_name}". The group will not be added.'
                     ),
                     RuntimeWarning,
                     stacklevel=2,
