@@ -1052,6 +1052,56 @@ def test_help_option(runner, param_decls, options, output):
     assert output in result.output
 
 
+@pytest.mark.parametrize(
+    ("group_cls", "valid_args", "output"),
+    [
+        (AllOptionGroup, ["--host", "db", "--port", "5432"], "db:5432"),
+        (RequiredAllOptionGroup, ["--host", "db", "--port", "5432"], "db:5432"),
+        (RequiredAnyOptionGroup, ["--host", "db"], "db:None"),
+        (MutuallyExclusiveOptionGroup, ["--host", "db"], "db:None"),
+        (RequiredMutuallyExclusiveOptionGroup, ["--host", "db"], "db:None"),
+    ],
+)
+def test_group_help_does_not_participate_in_validation(runner, group_cls, valid_args, output):
+    @click.command()
+    @optgroup.group("Connection", cls=group_cls)
+    @optgroup.help_option("-h", "--help")
+    @optgroup.option("--host")
+    @optgroup.option("--port", type=int)
+    def cli(host, port):
+        click.echo(f"{host}:{port}")
+
+    for args in (["-h"], ["--host", "db", "--port", "not-an-int", "--help"]):
+        result = runner.invoke(cli, args)
+        assert result.exit_code == 0, result.output
+        assert "Connection:" in result.output
+        assert "-h, --help" in result.output
+
+    result = runner.invoke(cli, valid_args)
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == output
+
+
+def test_group_help_with_named_callback_argument(runner):
+    @click.command()
+    @optgroup.group("Connection", cls=RequiredAllOptionGroup, param_name="connection")
+    @optgroup.help_option("-h", "--help")
+    @optgroup.option("--host")
+    @optgroup.option("--port", type=int)
+    def cli(connection):
+        assert connection == {"host": "db", "port": 5432}
+        click.echo("connected")
+
+    result = runner.invoke(cli, ["--host", "db", "--port", "5432"])
+    assert result.exit_code == 0, result.output
+    assert result.output == "connected\n"
+
+    result = runner.invoke(cli, ["--host", "db"])
+    assert result.exit_code == 2, result.output
+    assert "'--port'" in result.output
+    assert "'--help'" not in result.output
+
+
 def test_wrapped_functions(runner):
     def make_z():
         """A unified option interface for making a `z`."""

@@ -5,7 +5,7 @@ from typing import Any, Callable, Dict, List, Mapping, NamedTuple, NoReturn, Opt
 
 import click
 
-from ._core import OptionGroup
+from ._core import OptionGroup, _show_help
 from ._helpers import (
     get_callback_and_params,
     raise_mixing_decorators_error,
@@ -194,15 +194,7 @@ class _OptGroup:
         attrs.setdefault("expose_value", False)
         attrs.setdefault("help", "Show this message and exit.")
 
-        if "callback" not in attrs:
-
-            def callback(ctx: click.Context, _: click.Parameter, value: bool) -> None:
-                if not value or ctx.resilient_parsing:
-                    return
-                click.echo(ctx.get_help(), color=ctx.color)
-                ctx.exit()
-
-            attrs["callback"] = callback
+        attrs.setdefault("callback", _show_help)
 
         return self.option(*param_decls, **attrs)
 
