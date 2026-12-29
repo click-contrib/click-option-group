@@ -62,6 +62,31 @@ class GroupedOption(click.Option):
         """
         return self.__group
 
+def add_to_parser(self, parser: Any, ctx: click.Context) -> None:
+    super().add_to_parser(parser, ctx)
+    if not hasattr(parser, "_long_opt") or not hasattr(parser, "_short_opt"):
+        return
+    seen_parser_options = set()
+    for opt_dict in (parser._long_opt, parser._short_opt):
+        for parser_opt in opt_dict.values():
+            if parser_opt.obj is self and id(parser_opt) not in seen_parser_options:
+                seen_parser_options.add(id(parser_opt))
+                orig_process = parser_opt.process
+
+    def _process(
+        value: Any,
+        state: Any,
+        _orig: Any = orig_process,
+        _opt: "GroupedOption" = self,
+    ) -> None:
+        _orig(value, state)
+        seen = vars(ctx).get("_click_option_group_seen")
+        if seen is None or seen[0] is not state.opts:
+            seen = (state.opts, set())
+            vars(ctx)["_click_option_group_seen"] = seen
+        seen[1].add(id(_opt))
+parser_opt.process = _process
+
     def handle_parse_result(
         self,
         ctx: click.Context,
@@ -134,6 +159,7 @@ class OptionGroup:
         self._param_name = param_name
 
         self._options: Mapping[Any, Any] = collections.defaultdict(weakref.WeakValueDictionary)
+        self._all_options: Mapping[Any, Any] = collections.defaultdict(weakref.WeakValueDictionary)
         self._group_title_options = weakref.WeakValueDictionary()
 
     @property
@@ -212,6 +238,7 @@ class OptionGroup:
                 func = self._wrap_callback(func, self._param_name, options)
             option = params[-1]
             options[option.name] = option
+            self._all_options[callback][id(option)] = option
 
             # Add the fake invisible option to use for print nice title help for grouped options
             self._add_title_fake_option(func)
@@ -229,18 +256,49 @@ class OptionGroup:
         return list(reversed(list(self.get_options(ctx))))
 
     def get_error_hint(self, ctx: click.Context, option_names: Optional[Set[str]] = None) -> str:
-        options = self.get_options(ctx)
         text = ""
 
-        for name, opt in reversed(list(options.items())):
-            if option_names and name not in option_names:
-                continue
-            text += f"  {opt.get_error_hint(ctx)}\n"
+if option_names is None:
+    for opt in reversed(self._get_all_options(ctx)):
+        text += f"  {opt.get_error_hint(ctx)}\n"
+else:
+    options = self.get_options(ctx)
+    for name, opt in reversed(list(options.items())):
+        if name not in option_names:
+            continue
+        text += f"  {opt.get_error_hint(ctx)}\n"
 
-        if text:
-            text = text[:-1]
+if text:
+    text = text[:-1]
 
-        return text
+return text
+
+def _get_all_options(self, ctx: click.Context) -> List[GroupedOption]:
+    return list(self._all_options.get(resolve_wrappers(ctx.command.callback), {}).values())
+
+    def _get_given_options(self, ctx: click.Context, opts: Mapping[str, Any]) -> List[GroupedOption]:
+        seen = vars(ctx).get("_click_option_group_seen")
+        if seen is not None and seen[0] is opts:
+            seen_ids = seen[1]
+            return [
+                opt
+                for opt in self._get_all_options(ctx)
+                if id(opt) in seen_ids or opt.value_from_envvar(ctx) is not None
+                ]
+    return [
+        opt
+        for opt in self._get_all_options(ctx)
+        if opt.name in opts or opt.value_from_envvar(ctx) is not None
+    ]
+
+    def _get_option_error_hint(self, ctx: click.Context, given_options: Sequence[GroupedOption]) -> str:
+        given_ids = {id(opt) for opt in given_options}
+        lines = [
+            f"  {opt.get_error_hint(ctx)}"
+            for opt in reversed(self._get_all_options(ctx))
+            if id(opt) in given_ids
+        ]
+    return "\n".join(lines)
 
     def handle_parse_result(self, option: GroupedOption, ctx: click.Context, opts: Mapping[str, Any]) -> None:
         """Handle one option in the group, including options omitted from the command line.
@@ -412,7 +470,23 @@ class MutuallyExclusiveOptionGroup(_ValidatingOptionGroup):
         return [*super().name_extra, "mutually_exclusive"]
 
     def _validate_group(self, ctx: click.Context, opts: Mapping[str, Any]) -> None:
-        self._check_given_options(ctx, self._get_given_option_names(ctx, opts))
+        all_options = self._get_all_options(ctx)
+        if len(all_options) == len(self.get_options(ctx)):
+            self._check_given_options(ctx, self._get_given_option_names(ctx, opts))
+            return
+
+    given_options = self._get_given_options(ctx, opts)
+    if len(given_options) > 1:
+        group_name = self._group_name_str()
+        option_info = self._get_option_error_hint(ctx, given_options)
+
+    msg = f"Mutually exclusive options from {group_name} option group cannot be used at the same time:\n{option_info}"
+    raise click.UsageError(
+        msg,
+        ctx=ctx,
+    )
+
+    self._check_given_options(ctx, {opt.name for opt in given_options})
 
     def _check_given_options(self, ctx: click.Context, given_option_names: Set[str]) -> None:
         if len(given_option_names) > 1:
