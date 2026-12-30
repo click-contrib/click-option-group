@@ -1166,3 +1166,88 @@ def test_wrapped_functions(runner):
     assert "Group abc" in result.output
     assert "-a" in result.output
     assert "-b" in result.output
+
+
+def test_mutually_exclusive_option_group_shared_param_name(runner):
+    @click.command()
+    @optgroup.group("Output format", cls=MutuallyExclusiveOptionGroup)
+    @optgroup.option("--text", "-t", "output_format", flag_value="text", default=True)
+    @optgroup.option("--json", "-j", "output_format", flag_value="json")
+    def f(output_format):
+        click.echo(f"format={output_format}")
+
+    result = runner.invoke(f, [])
+    assert result.exit_code == 0
+    assert result.output == "format=text\n"
+
+    result = runner.invoke(f, ["--text"])
+    assert result.exit_code == 0
+    assert result.output == "format=text\n"
+
+    result = runner.invoke(f, ["--json"])
+    assert result.exit_code == 0
+    assert result.output == "format=json\n"
+
+    result = runner.invoke(f, ["--text", "-t"])
+    assert result.exit_code == 0
+    assert result.output == "format=text\n"
+
+    result = runner.invoke(f, ["--text", "--json"])
+    assert result.exit_code == 2
+    assert "Mutually exclusive options from 'Output format' option group" in result.output
+    assert "--text" in result.output
+    assert "--json" in result.output
+
+    result = runner.invoke(f, ["-t", "-j"])
+    assert result.exit_code == 2
+    assert "--text" in result.output
+    assert "--json" in result.output
+
+
+@pytest.mark.usefixtures("clean_group_env")
+def test_mutually_exclusive_option_group_shared_param_name_envvar(runner):
+    @click.command()
+    @optgroup.group("Output format", cls=MutuallyExclusiveOptionGroup)
+    @optgroup.option("--text", "-t", "output_format", flag_value="text", envvar="COG_TEXT")
+    @optgroup.option("--json", "-j", "output_format", flag_value="json", envvar="COG_JSON")
+    def f(output_format):
+        click.echo(f"format={output_format}")
+
+    result = runner.invoke(f, [], env={"COG_TEXT": "1", "COG_JSON": "1"})
+    assert result.exit_code == 2
+    assert "--text" in result.output
+    assert "--json" in result.output
+
+    result = runner.invoke(f, ["--json"], env={"COG_TEXT": "1"})
+    assert result.exit_code == 2
+    assert "--text" in result.output
+    assert "--json" in result.output
+
+    result = runner.invoke(f, ["--json"], env={"COG_JSON": "1"})
+    assert result.exit_code == 0
+    assert result.output == "format=json\n"
+
+
+def test_required_mutually_exclusive_option_group_shared_param_name(runner):
+    @click.command()
+    @optgroup.group("Output format", cls=RequiredMutuallyExclusiveOptionGroup)
+    @optgroup.option("--text", "-t", "output_format", flag_value="text")
+    @optgroup.option("--json", "-j", "output_format", flag_value="json")
+    def f(output_format):
+        click.echo(f"format={output_format}")
+
+    result = runner.invoke(f, [])
+    assert result.exit_code == 2
+    assert "Missing one of the required mutually exclusive options" in result.output
+    assert "--text" in result.output
+    assert "--json" in result.output
+
+    result = runner.invoke(f, ["--json"])
+    assert result.exit_code == 0
+    assert result.output == "format=json\n"
+
+    result = runner.invoke(f, ["--text", "--json"])
+    assert result.exit_code == 2
+    assert "cannot be used at the same time" in result.output
+    assert "--text" in result.output
+    assert "--json" in result.output
