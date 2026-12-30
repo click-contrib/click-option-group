@@ -1,5 +1,5 @@
 import doctest
-from functools import wraps
+from functools import partial, wraps
 from pathlib import Path
 
 import click
@@ -92,6 +92,18 @@ def test_group_param_name_conflict(runner):
     result = runner.invoke(cli, ["--config", "settings"])
     assert isinstance(result.exception, TypeError)
     assert "config" in str(result.exception)
+
+
+def test_group_param_name_without_callback(runner):
+    cli = OptionGroup("Server", param_name="server").option("--host")(click.Group("cli"))
+
+    @cli.command()
+    def status():
+        click.echo("ok")
+
+    result = runner.invoke(cli, ["--host", "db", "status"])
+    assert not result.exception
+    assert result.output == "ok\n"
 
 
 def test_noname_group(runner):
@@ -191,6 +203,20 @@ def test_missing_group_decl_first_api(runner):
     assert "Missing option group decorator" in str(result.exc_info[1])
     assert "--foo" in str(result.exc_info[1])
     assert "--bar" in str(result.exc_info[1])
+
+
+def test_decorator_errors_for_callback_without_name():
+    def func(greeting, **params):
+        pass
+
+    with pytest.warns(RuntimeWarning, match=r'The empty option group "Group 1"'):
+        optgroup.group("Group 1")(partial(func, "hello"))
+
+    callback = optgroup.option("--foo")(partial(func, "hello"))
+    callback = click.option("--bar")(callback)
+
+    with pytest.raises(TypeError, match=r"Check decorator position for \['--bar'\] option"):
+        optgroup.option("--baz")(callback)
 
 
 def test_missing_grouped_options_decl_first_api(runner):

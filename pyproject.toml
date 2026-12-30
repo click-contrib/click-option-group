@@ -104,6 +104,10 @@ extend-ignore = [
 ]
 unfixable = ["T20", "F841"]
 
+[tool.ty]
+src.include = ["src"]
+rules.missing-type-argument = "error"
+
 [tool.isort]
 # Even though ruff is used as formatter, isort profile name is "black".
 profile = "black"
