@@ -1,18 +1,18 @@
 import collections
 import inspect
 import warnings
-from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple, Type, TypeVar
+from typing import Any, Callable, Dict, List, Mapping, NamedTuple, NoReturn, Optional, Sequence, Tuple, Type, TypeVar
 
 import click
 
-from ._core import OptionGroup
+from ._core import OptionGroup, _show_help
 from ._helpers import (
     get_callback_and_params,
     raise_mixing_decorators_error,
 )
 
 T = TypeVar("T")
-F = TypeVar("F", bound=Callable)
+F = TypeVar("F", bound=Callable[..., Any])
 
 
 class OptionStackItem(NamedTuple):
@@ -27,11 +27,17 @@ class _NotAttachedOption(click.Option):
     Raises TypeError if not attached options exist.
     """
 
-    def __init__(self, param_decls=None, *, all_not_attached_options, **attrs):
+    def __init__(
+        self,
+        param_decls: Optional[Sequence[str]] = None,
+        *,
+        all_not_attached_options: Mapping[Any, List[click.Parameter]],
+        **attrs: Any,
+    ) -> None:
         super().__init__(param_decls, expose_value=False, hidden=False, is_eager=True, **attrs)
         self._all_not_attached_options = all_not_attached_options
 
-    def handle_parse_result(self, ctx, opts, args):
+    def handle_parse_result(self, ctx: click.Context, opts: Mapping[str, Any], args: List[str]) -> NoReturn:
         options_error_hint = ""
         for option in reversed(self._all_not_attached_options[ctx.command.callback]):
             options_error_hint += f"  {option.get_error_hint(ctx)}\n"
@@ -60,8 +66,8 @@ class _OptGroup:
     """
 
     def __init__(self) -> None:
-        self._decorating_state: Dict[Callable, List[OptionStackItem]] = collections.defaultdict(list)
-        self._not_attached_options: Dict[Callable, List[click.Option]] = collections.defaultdict(list)
+        self._decorating_state: Dict[Callable[..., Any], List[OptionStackItem]] = collections.defaultdict(list)
+        self._not_attached_options: Dict[Callable[..., Any], List[click.Parameter]] = collections.defaultdict(list)
         self._outer_frame_index = 1
 
     def __call__(
@@ -70,8 +76,8 @@ class _OptGroup:
         *,
         help: Optional[str] = None,
         cls: Optional[Type[OptionGroup]] = None,
-        **attrs,
-    ):
+        **attrs: Any,
+    ) -> Callable[[F], F]:
         """Creates a new group and collects its options
 
         Creates the option group and registers all grouped options
@@ -121,10 +127,11 @@ class _OptGroup:
                 lineno = frame.lineno
 
                 with_name = f' "{name}"' if name else ""
+                callback_name = getattr(callback, "__name__", repr(callback))
                 warnings.warn(
                     (
                         f"The empty option group{with_name} was found (line {lineno}) "
-                        f'for "{callback.__name__}". The group will not be added.'
+                        f'for "{callback_name}". The group will not be added.'
                     ),
                     RuntimeWarning,
                     stacklevel=2,
@@ -133,7 +140,8 @@ class _OptGroup:
 
             option_stack = self._decorating_state.pop(callback)
 
-            [params.remove(opt) for opt in self._not_attached_options.pop(callback)]
+            for opt in self._not_attached_options.pop(callback):
+                params.remove(opt)
             self._check_mixing_decorators(callback, option_stack, self._filter_not_attached(params))
 
             attrs["help"] = help
@@ -187,19 +195,11 @@ class _OptGroup:
         attrs.setdefault("expose_value", False)
         attrs.setdefault("help", "Show this message and exit.")
 
-        if "callback" not in attrs:
-
-            def callback(ctx, _, value):
-                if not value or ctx.resilient_parsing:
-                    return
-                click.echo(ctx.get_help(), color=ctx.color)
-                ctx.exit()
-
-            attrs["callback"] = callback
+        attrs.setdefault("callback", _show_help)
 
         return self.option(*param_decls, **attrs)
 
-    def _add_not_attached_option(self, func, param_decls) -> None:
+    def _add_not_attached_option(self, func: Callable[..., Any], param_decls: Tuple[str, ...]) -> None:
         click.option(
             *param_decls,
             all_not_attached_options=self._not_attached_options,
@@ -214,7 +214,9 @@ class _OptGroup:
         return [opt for opt in options if not isinstance(opt, _NotAttachedOption)]
 
     @staticmethod
-    def _check_mixing_decorators(callback, options_stack, params):
+    def _check_mixing_decorators(
+        callback: Callable[..., Any], options_stack: List[OptionStackItem], params: List[click.Parameter]
+    ) -> None:
         if options_stack:
             last_state = options_stack[-1]
 
