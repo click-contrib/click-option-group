@@ -297,6 +297,13 @@ class OptionGroup:
         title_option = self._group_title_options[callback]
         last_option = params[-1]
 
+        # Click reverses a callback's parameters when building the command, but
+        # appends to an existing command in place. Move its title only once.
+        if isinstance(func, click.Command):
+            if last_option is title_option:
+                params[-2], params[-1] = title_option, params[-2]
+            return
+
         if title_option.name != last_option.name:
             # Hold title fake option on the top of the option group
             title_index = params.index(title_option)
