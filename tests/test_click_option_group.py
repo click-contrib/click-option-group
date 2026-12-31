@@ -946,6 +946,28 @@ def test_command_first_api(runner):
     assert "foo,bar" in result.output
 
 
+def test_group_titles_on_existing_command(runner):
+    output = OptionGroup("Output")
+
+    @output.option("--file")
+    @output.option("--encoding")
+    @click.option("--debug", is_flag=True)
+    @optgroup("Input", cls=RequiredMutuallyExclusiveOptionGroup)
+    @optgroup.option("--csv")
+    @optgroup.option("--json")
+    @click.command()
+    def cli(**params):
+        pass
+
+    result = runner.invoke(cli, ["--help"])
+    assert not result.exception
+    help_text = result.output
+    for option in ("--csv", "--json"):
+        assert help_text.index("Input:") < help_text.index(option) < help_text.index("--debug")
+    for option in ("--file", "--encoding"):
+        assert help_text.index("--debug") < help_text.index("Output:") < help_text.index(option)
+
+
 def test_hidden_option(runner):
     @click.command()
     @click.option("--hello")
