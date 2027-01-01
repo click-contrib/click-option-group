@@ -229,10 +229,14 @@ The specific behavior can be implemented by using the inheritance, mainly, in :c
 
 - :class:`RequiredAnyOptionGroup` -- At least one option from the group must be set
 - :class:`AllOptionGroup` --  All options from the group must be set or none must be set
-  (command-line arguments and environment variables count as set; defaults do not)
 - :class:`RequiredAllOptionGroup` --  All options from the group must be set
 - :class:`MutuallyExclusiveOptionGroup` -- Only one or none option from the group must be set
 - :class:`RequiredMutuallyExclusiveOptionGroup` -- Only one required option from the group must be set
+
+The built-in groups count command-line arguments, environment variables and
+answers to Click prompts as supplied values. Defaults alone do not count.
+For example, a group requiring both ``--host`` and ``--port`` can take the port
+from the command line and ask for the host with ``prompt=True``.
 
 :class:`OptionGroup` based class can be specified via ``cls`` argument in ``optgroup()``/``optgroup.group()``
 decorator or can be used directly when the second API way is used.

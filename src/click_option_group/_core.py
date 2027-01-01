@@ -75,16 +75,32 @@ class GroupedOption(click.Option):
         # Built-in help is an eager exit, not an input to the command.
         return self.callback is not _show_help
 
+    def prompt_for_value(self, ctx: click.Context) -> Any:
+        value = super().prompt_for_value(ctx)
+        # Click 7 has no Context.get_parameter_source(). Record only prompts
+        # that actually ran, since a prompt can be optional.
+        vars(ctx).setdefault("_click_option_group_prompted", set()).add(id(self))
+        return value
+
     def handle_parse_result(
         self,
         ctx: click.Context,
         opts: Mapping[str, Any],
         args: List[str],
     ) -> Tuple[Any, List[str]]:
+        if ctx.resilient_parsing or not self._participates_in_validation:
+            return super().handle_parse_result(ctx, opts, args)
+
+        # Let Click resolve an interactive option before built-in validation.
+        # Custom groups keep their usual pre-processing hook.
+        result = None
+        if self.prompt is not None and isinstance(self.group, _ValidatingOptionGroup):
+            vars(ctx).setdefault("_click_option_group_prompted", set()).discard(id(self))
+            result = super().handle_parse_result(ctx, opts, args)
+
         with augment_usage_errors(ctx, param=self):
-            if not ctx.resilient_parsing and self._participates_in_validation:
-                self.group.handle_parse_result(self, ctx, opts)
-        return super().handle_parse_result(ctx, opts, args)
+            self.group.handle_parse_result(self, ctx, opts)
+        return result if result is not None else super().handle_parse_result(ctx, opts, args)
 
     def get_help_record(self, ctx: click.Context) -> Optional[Tuple[str, str]]:
         help_record = super().get_help_record(ctx)
@@ -266,10 +282,11 @@ class OptionGroup:
         return {name: opt for name, opt in self.get_options(ctx).items() if opt._participates_in_validation}
 
     def _get_given_option_names(self, ctx: click.Context, opts: Mapping[str, Any]) -> Set[str]:
+        prompted = vars(ctx).get("_click_option_group_prompted", ())
         return {
             name
             for name, opt in self._get_validation_options(ctx).items()
-            if name in opts or opt.value_from_envvar(ctx) is not None
+            if name in opts or id(opt) in prompted or opt.value_from_envvar(ctx) is not None
         }
 
     def _check_mixing_decorators(self, func: Any) -> None:
@@ -335,9 +352,23 @@ class _ValidatingOptionGroup(OptionGroup):
         state = vars(ctx).get("_click_option_group_validation")
         if state is None or state[0] is not opts:
             # Parameter callbacks can change the environment between options.
-            has_callbacks = any(param.callback is not None for param in ctx.command.params)
-            state = (opts, None if has_callbacks else set())
+            has_callbacks = False
+            pending_prompts: Dict[int, Set[int]] = collections.defaultdict(set)
+            for param in ctx.command.params:
+                if param.callback is not None:
+                    has_callbacks = True
+                if isinstance(param, GroupedOption) and param.prompt is not None and param._participates_in_validation:
+                    pending_prompts[id(param.group)].add(id(param))
+            state = (opts, None if has_callbacks else set(), pending_prompts)
             vars(ctx)["_click_option_group_validation"] = state
+
+        # Click processes explicit options before omitted ones. Give it a
+        # chance to prompt for every member of this group before validating.
+        pending = state[2].get(id(self))
+        if pending:
+            pending.discard(id(option))
+            if pending:
+                return
 
         validated: Optional[Set[int]] = state[1]
         if validated is None or id(self) not in validated:
