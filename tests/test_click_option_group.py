@@ -389,6 +389,76 @@ def test_recheck_group_after_callback(runner, monkeypatch):
     assert "Mutually exclusive options" in result.output
 
 
+@pytest.mark.parametrize(
+    ("group_cls", "args", "exit_code", "expected"),
+    [
+        (RequiredAnyOptionGroup, [], 0, "db,None"),
+        (RequiredAllOptionGroup, ["--port", "5432"], 0, "db,5432"),
+        (AllOptionGroup, ["--port", "5432"], 0, "db,5432"),
+        (AllOptionGroup, [], 2, "All options from"),
+        (MutuallyExclusiveOptionGroup, ["--port", "5432"], 2, "Mutually exclusive options"),
+        (RequiredMutuallyExclusiveOptionGroup, [], 0, "db,None"),
+    ],
+)
+def test_group_validation_counts_prompted_values(runner, group_cls, args, exit_code, expected):
+    @click.command()
+    @optgroup("Connection", cls=group_cls)
+    @optgroup.option("--host", prompt=True)
+    @optgroup.option("--port", type=int)
+    def cli(host, port):
+        click.echo(f"{host},{port}")
+
+    result = runner.invoke(cli, args, input="db\n")
+    assert result.exit_code == exit_code, result.output
+    assert expected in result.output
+
+
+def test_group_validation_waits_for_both_prompts(runner):
+    @click.command()
+    @optgroup(cls=RequiredAllOptionGroup)
+    @optgroup.option("--host", prompt=True)
+    @optgroup.option("--port", prompt=True, type=int)
+    def cli(host, port):
+        click.echo(f"{host}:{port}")
+
+    result = runner.invoke(cli, [], input="db\n5432\n")
+    assert result.exit_code == 0, result.output
+    assert "db:5432" in result.output
+
+
+def test_prompted_false_counts_and_help_skips_prompt(runner):
+    @click.command()
+    @optgroup(cls=RequiredAnyOptionGroup)
+    @optgroup.option("--color/--no-color", prompt="Use color")
+    def cli(color):
+        click.echo(f"color={color}")
+
+    result = runner.invoke(cli, ["--help"])
+    assert result.exit_code == 0, result.output
+    assert "Use color" not in result.output
+
+    result = runner.invoke(cli, [], input="n\n")
+    assert result.exit_code == 0, result.output
+    assert "color=False" in result.output
+
+
+@pytest.mark.skipif(not hasattr(click.Context, "get_parameter_source"), reason="prompt_required needs Click 8")
+def test_optional_prompt_default_does_not_satisfy_group(runner):
+    @click.command()
+    @optgroup(cls=RequiredAnyOptionGroup)
+    @optgroup.option("--host", prompt=True, prompt_required=False, default="localhost")
+    def cli(host):
+        click.echo(host)
+
+    result = runner.invoke(cli, [])
+    assert result.exit_code == 2
+    assert "At least one" in result.output
+
+    result = runner.invoke(cli, ["--host"], input="db\n")
+    assert result.exit_code == 0, result.output
+    assert result.output.endswith("db\n")
+
+
 def test_required_any_option_group(runner):
     group = RequiredAnyOptionGroup()
     assert group.name_extra == ["required_any"]
